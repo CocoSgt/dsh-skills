@@ -1,0 +1,42 @@
+# Publish this package to npm when a version tag (v1.2.3) is pushed.
+# npm trusts this workflow directly (Trusted Publishing, OIDC): no npm token, no login, no one-time code,
+# and every version carries a provenance link back to this repository.
+# Set up once on npmjs.com: <package> → Settings → Trusted Publisher → GitHub Actions,
+# owner CocoSgt, this repository, workflow publish.yml, "Allow npm publish" ticked.
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # npm Trusted Publishing
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      # No registry-url: with it, setup-node writes an .npmrc holding a placeholder token.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Trusted Publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@latest
+      - run: pnpm install --frozen-lockfile
+      - name: The tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: pnpm run --if-present typecheck
+      - run: pnpm run --if-present check
+      - run: pnpm run build
+      - name: Publish
+        run: |
+          name=$(node -p "require('./package.json').name"); v=$(node -p "require('./package.json').version")
+          if npm view "$name@$v" version >/dev/null 2>&1; then echo "$name@$v is already on npm"; exit 0; fi
+          npm publish --access public
